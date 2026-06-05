@@ -204,6 +204,9 @@ module shr_drydep_mod
   !--- data for foxd (reactivity factor for oxidation) ----
   real(r8), public, protected, allocatable :: dfoxd(:)
 
+  !--- scaling parameter for so2 dry deposition velocity namelist parameter ----
+  real(r8), public, protected :: so2_dryvel_scalefact = 1.0_r8
+
   ! PRIVATE DATA:
 
   Interface shr_drydep_setHCoeff
@@ -260,7 +263,7 @@ CONTAINS
     character(*),parameter :: subName = '(shr_drydep_read) '
     !-----------------------------------------------------------------------------
 
-    namelist /drydep_inparm/ drydep_list, dep_data_file
+    namelist /drydep_inparm/ drydep_list, dep_data_file, so2_dryvel_scalefact
 
     !-----------------------------------------------------------------------------
     ! Read namelist and figure out the drydep field list to pass
@@ -302,6 +305,8 @@ CONTAINS
     call ESMF_VMBroadcast(vm,  drydep_list, maxspc*32, 0)
     call ESMF_LogWrite(subname//' bcast dep_data_file', ESMF_LOGMSG_INFO)
     call ESMF_VMBroadcast(vm,  dep_data_file, 500, 0)
+    call ESMF_LogWrite(subname//' bcast so2_dryvel_scalefact', ESMF_LOGMSG_INFO)
+    call ESMF_VMBroadcast(vm, so2_dryvel_scalefact, 1, 0)
 
     drydep_nflds = 0
 
