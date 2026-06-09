@@ -258,6 +258,7 @@ CONTAINS
     integer       :: mpicom
     integer       :: s_logunit
     integer       :: rc
+    real(r8)      :: so2_dryvel_tmp(1)
     character(*),parameter :: F00   = "('(shr_drydep_read) ',8a)"
     character(*),parameter :: FI1   = "('(shr_drydep_init) ',a,I2)"
     character(*),parameter :: subName = '(shr_drydep_read) '
@@ -306,7 +307,9 @@ CONTAINS
     call ESMF_LogWrite(subname//' bcast dep_data_file', ESMF_LOGMSG_INFO)
     call ESMF_VMBroadcast(vm,  dep_data_file, 500, 0)
     call ESMF_LogWrite(subname//' bcast so2_dryvel_scalefact', ESMF_LOGMSG_INFO)
-    call ESMF_VMBroadcast(vm, so2_dryvel_scalefact, 1, 0)
+    so2_dryvel_tmp(1) = so2_dryvel_scalefact
+    call ESMF_VMBroadcast(vm, so2_dryvel_tmp, 1, 0)
+    so2_dryvel_scalefact = so2_dryvel_tmp(1)
 
     drydep_nflds = 0
 
