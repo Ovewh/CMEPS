@@ -82,6 +82,15 @@
     </desc>
   </entry>
 
+  <entry id="so2_dryvel_scalefact">
+    <type>real</type>
+    <category>dry-deposition</category>
+    <group>drydep_inparm</group>
+    <desc>
+      Scale factor applied to the SO2 dry deposition velocity. Default is 1.0 (no scaling).
+    </desc>
+  </entry>
+
   <!-- ========================================================================================  -->
   <!-- Nitrogen deposition -->
   <!-- ========================================================================================  -->
