@@ -48,7 +48,7 @@ module med_internalstate_mod
 
   ! Coupling mode
   ! valid values are [cesm,noresm,ufs.nfrac,ufs.frac,ufs.nfrac.aoflux,ufs.frac.aoflux,hafs,hafs.mom6]
-  character(len=CS), public :: coupling_mode
+  character(len=CS), public :: coupling_mode 
 
   ! Atmosphere-ocean flux algorithm
   character(len=CS), public :: aoflux_code   ! valid values are [cesm,ccpp]
@@ -71,10 +71,10 @@ module med_internalstate_mod
   integer , public, parameter :: mapnstod_consf    = 8  ! nearest source to destination followed by conservative frac
   integer , public, parameter :: mappatch_uv3d     = 9  ! rotate u,v to 3d cartesian space, map from src->dest, then rotate back
   integer , public, parameter :: mapbilnr_uv3d     = 10 ! rotate u,v to 3d cartesian space, map from src->dest, then rotate back
-  integer , public, parameter :: map_rof2ocn_ice   = 11 ! custom smoothing map to map ice from rof->ocn (cesm only)
-  integer , public, parameter :: map_rof2ocn_liq   = 12 ! custom smoothing map to map liq from rof->ocn (cesm only)
-  integer , public, parameter :: map_glc2ocn_liq   = 13 ! custom smoothing map to map liq from glc->ocn (cesm only)
-  integer , public, parameter :: map_glc2ocn_ice   = 14 ! custom smoothing map to map ice from glc->ocn (cesm only)
+  integer , public, parameter :: map_rof2ocn_ice   = 11 ! custom smoothing map to map ice from rof->ocn (cesm/noresm only)
+  integer , public, parameter :: map_rof2ocn_liq   = 12 ! custom smoothing map to map liq from rof->ocn (cesm/noresm only)
+  integer , public, parameter :: map_glc2ocn_liq   = 13 ! custom smoothing map to map liq from glc->ocn (cesm/noresm only)
+  integer , public, parameter :: map_glc2ocn_ice   = 14 ! custom smoothing map to map ice from glc->ocn (cesm/noresm only)
   integer , public, parameter :: mapfillv_bilnr    = 15 ! fill value followed by bilinear
   integer , public, parameter :: mapbilnr_nstod    = 16 ! bilinear with nstod extrapolation
   integer , public, parameter :: mapconsf_aofrac   = 17 ! conservative with aofrac normalization (ufs only)
@@ -599,7 +599,7 @@ contains
     if (maintask) then
        write(logunit,*) ' '
        write(logunit,'(A)') trim(subname)//' Allowed coupling flags'
-       write(logunit,'(2x,A12,20(A5))') '|from to ->   ',(compname(n2),n2=1,ncomps)
+       write(logunit,'(2x,A10,20(A5))') '|from to -> ',(compname(n2),n2=1,ncomps)
        do n1 = 1,ncomps
           write(msgString,'(2x,a1,A,5x,20(L5))') '|',trim(compname(n1)), &
                (med_coupling_allowed(n1,n2),n2=1,ncomps)
@@ -611,7 +611,7 @@ contains
 
        write(logunit,*) ' '
        write(logunit,'(A)') subname//' Active coupling flags'
-       write(logunit,'(2x,A12,20(A5))') '|from to ->   ',(compname(n2),n2=1,ncomps)
+       write(logunit,'(2x,A10,20(A5))') '|from to -> ',(compname(n2),n2=1,ncomps)
        do n1 = 1,ncomps
           write(msgString,'(2x,a1,A,5x,20(L5))') '|',trim(compname(n1)), &
                (is_local%wrap%med_coupling_active(n1,n2),n2=1,ncomps)
@@ -692,9 +692,6 @@ contains
     if (is_local%wrap%comp_present(compwav)) defaultMasks(compwav,:) = 0
     if ( coupling_mode(1:3) == 'ufs') then
        if (is_local%wrap%comp_present(compatm)) defaultMasks(compatm,2) = 1
-    endif
-    if ( trim(coupling_mode) == 'hafs') then  ! not hafs.mom6
-       if (is_local%wrap%comp_present(compatm)) defaultMasks(compatm,1) = 1
     endif
     if ( trim(coupling_mode) /= 'cesm' .and. trim(coupling_mode) /= 'noresm' ) then
        if (is_local%wrap%comp_present(compatm) .and. atm_name(1:4) == 'datm') then

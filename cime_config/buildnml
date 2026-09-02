@@ -142,12 +142,34 @@ def _create_drv_namelists(case, infile, confdir, nmlgen, files):
     elif case.get_value("RUN_TYPE") == "branch":
         config["run_type"] = "branch"
 
+        # For a branch run the driver must read the reference case's restart, so
+        # the driver restart pointer must be set explicitly to the dated
+        # rpointer.cpl of that reference case. buildnml does not modify xml
+        # variables, so rather than set DRV_RESTART_POINTER we check that it
+        # matches the expected dated pointer (built from RUN_REFDATE and
+        # RUN_REFTOD) and, if not, fail with the exact xmlchange command needed.
+        # (On a continue run CIME sets DRV_RESTART_POINTER automatically, and a
+        # hybrid run does not read the driver restart, so neither is checked.)
+        if not case.get_value("CONTINUE_RUN"):
+            expected_pointer = "rpointer.cpl.{}-{}".format(
+                case.get_value("RUN_REFDATE"), case.get_value("RUN_REFTOD")
+            )
+            expect(
+                case.get_value("DRV_RESTART_POINTER") == expected_pointer,
+                "For a branch run the driver restart pointer must be set to the "
+                "dated rpointer.cpl of the reference case. Set it with:\n"
+                "  ./xmlchange DRV_RESTART_POINTER={}".format(expected_pointer),
+            )
+
     # determine coupling mode
     config["coupling_mode"] = case.get_value("COUPLING_MODE")
 
-    if config["coupling_mode"] == "cesm" and config['COMP_WAV'] == 'ww3' and config['COMP_ICE'] == 'cice':
-        config["wav_ice_coupling"] = "on"
+    # determine wav_ice_coupling
+    if config["coupling_mode"] == "cesm" or config["coupling_mode"] == "noresm":
+        if config['COMP_WAV'] == 'ww3' and config['COMP_ICE'] == 'cice':
+            config["wav_ice_coupling"] = "on"
 
+    # determine dms_from_ocn if ocn component is blom
     if config["COMP_OCN"] == "blom":
         if "ecosys" in case.get_value("BLOM_TRACER_MODULES"):
             config["dms_from_ocn"] = "on"
@@ -616,6 +638,44 @@ def _create_drv_namelists(case, infile, confdir, nmlgen, files):
             print(   "histaux_lnd2med_file2_flds = \'Flrl_rofsur:Flrl_rofi:Flrl_rofgwl:Flrl_rofsub:Flrl_rofsur_nonh2o\'\n")
             with open(user_nl_cpl, 'a') as user_file:
                 user_file.write("histaux_lnd2med_file2_flds = \'Flrl_rofsur:Flrl_rofi:Flrl_rofgwl:Flrl_rofsub:Flrl_rofsur_nonh2o\'\n")
+
+###############################################################################
+def _add_water_tracers(water_tracers_xml, nmlgen):
+    ###############################################################################
+
+    if not water_tracers_xml.strip():
+        water_tracers = []
+    else:
+        water_tracers = water_tracers_xml.split(":")
+    tracer_names = []
+    tracer_species = []
+    tracer_initial_ratios = []
+
+    for tracer in water_tracers:
+        # Each item in the list consists of a name and then, optionally, a '%' followed by
+        # the isotope species for this tracer. For standard water tracers (i.e., tracers
+        # of bulk water), the list item will only contain the name (without a '%').
+        expect(
+            tracer.count("%") <= 1,
+            f"Invalid WATER_TRACERS element, '{tracer}': Each element of WATER_TRACERS must contain at most 1 '%' separator",
+        )
+        parts = tracer.split("%")
+        tracer_names.append(parts[0])
+        if len(parts) > 1:
+            tracer_species.append(parts[1])
+            # We could check the validity of the species name here (confirming that it's
+            # one of the handled species), but that would lead to this allowed list being
+            # replicated in multiple places (here as well as in the Fortran), which would
+            # make it more difficult to add new species later. So we're deferring this
+            # check to runtime.
+        else:
+            tracer_species.append("-")
+        tracer_initial_ratios.append("1.0")
+
+    nmlgen.add_default("water_tracer_names", ":".join(tracer_names))
+    nmlgen.add_default("water_tracer_species", ":".join(tracer_species))
+    nmlgen.add_default("water_tracer_initial_ratios", ":".join(tracer_initial_ratios))
+
 
 ###############################################################################
 def _add_water_tracers(water_tracers_xml, nmlgen):

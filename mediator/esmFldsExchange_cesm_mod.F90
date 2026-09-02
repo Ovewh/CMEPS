@@ -63,6 +63,7 @@ module esmFldsExchange_cesm_mod
   use med_internalstate_mod , only : mrg_fracname_lnd2atm_state, mrg_fracname_lnd2atm_flux, map_fracname_lnd2atm
   use med_internalstate_mod , only : mrg_fracname_lnd2rof, map_fracname_lnd2rof
   use med_internalstate_mod , only : mrg_fracname_lnd2glc, map_fracname_lnd2glc
+  use med_internalstate_mod , only : coupling_mode
   use shr_log_mod           , only : shr_log_error
   use wtracers_mod          , only : wtracers_present
   use wtracers_mod          , only : WTRACERS_SUFFIX
@@ -1186,7 +1187,6 @@ contains
 
        if (phase == 'advertise') then
           call addfld_to(compatm, 'Faxx_evap'//trim(suffix))
-          call addfld_to(compatm, 'Faox_evap'//trim(suffix))
           call addfld_from(complnd, 'Fall_evap'//trim(suffix))
           call addfld_from(compice, 'Faii_evap'//trim(suffix))
           call addfld_aoflux( 'Faox_evap'//trim(suffix))
@@ -1208,11 +1208,18 @@ contains
                 end if
                 call addmrg_to(compatm , 'Faxx_evap'//trim(suffix), &
                      mrg_from=compmed, mrg_fld='Faox_evap'//trim(suffix), mrg_type='merge', mrg_fracname='ofrac')
+             end if
+          end if
+       end if
+       if (trim(coupling_mode) == 'noresm') then
+          if (phase == 'advertise') then
+             call addfld_to(compatm, 'Faox_evap'//trim(suffix))
+          else
+             if (fldchk(is_local%wrap%FBexp(compatm), 'Faox_evap'//trim(suffix), rc=rc)) then
                 ! unmerged aoflux-only for correct hevap to ocean in cam_out
                 call addmrg_to(compatm, 'Faox_evap'//trim(suffix), &
                      mrg_from=compmed, mrg_fld='Faox_evap'//trim(suffix), mrg_type='copy')
              end if
-
           end if
        end if
     end do
@@ -1736,22 +1743,39 @@ contains
        end if
     end if
     ! ---------------------------------------------------------------------
-    ! to ocn: merged longwave net heat flux
+    ! to ocn: merged longwave net heat flux (cesm)
     ! ---------------------------------------------------------------------
-    if (phase == 'advertise') then
-       call addfld_from(compatm , 'Faxa_lwdn')
-       call addfld_aoflux('Faox_lwup' )
-       call addfld_to(compocn , 'Foxx_lwnet')
-    else
-       ! (mom6) (send longwave net to ocn via auto merge)
-       if ( fldchk(is_local%wrap%FBExp(compocn)        , 'Foxx_lwnet', rc=rc) .and. &
-            fldchk(is_local%wrap%FBMed_aoflux_o        , 'Faox_lwup' , rc=rc) .and. &
-            fldchk(is_local%wrap%FBImp(compatm,compatm), 'Faxa_lwdn' , rc=rc)) then
-          call addmap_from(compatm, 'Faxa_lwdn', compocn, mapconsf, 'one'  , atm2ocn_map)
-          call addmrg_to(compocn, 'Foxx_lwnet', &
-               mrg_from=compmed, mrg_fld='Faox_lwup', mrg_type='merge', mrg_fracname='ofrac')
-          call addmrg_to(compocn, 'Foxx_lwnet', &
-               mrg_from=compatm, mrg_fld='Faxa_lwdn', mrg_type='merge', mrg_fracname='ofrac')
+    if (trim(coupling_mode) == 'cesm') then
+       if (phase == 'advertise') then
+          call addfld_from(compatm , 'Faxa_lwdn')
+          call addfld_aoflux('Faox_lwup' )
+          call addfld_to(compocn , 'Foxx_lwnet')
+       else
+          ! (mom6) (send longwave net to ocn via auto merge)
+          if ( fldchk(is_local%wrap%FBExp(compocn)        , 'Foxx_lwnet', rc=rc) .and. &
+               fldchk(is_local%wrap%FBMed_aoflux_o        , 'Faox_lwup' , rc=rc) .and. &
+               fldchk(is_local%wrap%FBImp(compatm,compatm), 'Faxa_lwdn' , rc=rc)) then
+             call addmap_from(compatm, 'Faxa_lwdn', compocn, mapconsf, 'one'  , atm2ocn_map)
+             call addmrg_to(compocn, 'Foxx_lwnet', &
+                  mrg_from=compmed, mrg_fld='Faox_lwup', mrg_type='merge', mrg_fracname='ofrac')
+             call addmrg_to(compocn, 'Foxx_lwnet', &
+                  mrg_from=compatm, mrg_fld='Faxa_lwdn', mrg_type='merge', mrg_fracname='ofrac')
+          end if
+       end if
+    end if
+    ! ---------------------------------------------------------------------
+    ! to ocn: longwave down from atm (noresm)
+    ! ---------------------------------------------------------------------
+    if (trim(coupling_mode) == 'noresm') then
+       if (phase == 'advertise') then
+          call addfld_from(compatm, 'Faxa_lwdn')
+          call addfld_to(complnd, 'Faxa_lwdn')
+       else
+          if ( fldchk(is_local%wrap%FBexp(complnd)         , 'Faxa_lwdn', rc=rc) .and. &
+               fldchk(is_local%wrap%FBImp(compatm,compatm ), 'Faxa_lwdn', rc=rc)) then
+             call addmap_from(compatm, 'Faxa_lwdn', complnd, mapconsf, 'one', atm2lnd_map)
+             call addmrg_to(complnd, 'Faxa_lwdn', mrg_from=compatm, mrg_fld='Faxa_lwdn', mrg_type='copy')
+          end if
        end if
     end if
     ! ---------------------------------------------------------------------
@@ -1771,28 +1795,30 @@ contains
     !----------------------------------------------------------------------
     ! to ocn: downward material enthalpy flux from atm
     ! ---------------------------------------------------------------------
-    if (phase == 'advertise') then
-       call addfld_from(compatm, 'Faxa_hmat')
-       call addfld_to  (compocn, 'Faxa_hmat')
-       call addfld_to  (compocn, 'Faxa_hmat_oa') ! handled in prep_ocn
-       call addfld_from(compatm, 'Faxa_hlat')
-       call addfld_to  (compocn, 'Faxa_hlat')
-       call addfld_to  (compatm, 'Faxx_hrof')   ! enthalpy of runoff, computed in med_phases_prep_ocn
-    else
-       if (fldchk(is_local%wrap%FBImp(compatm, compatm), 'Faxa_hmat', rc=rc) .and. &
-           fldchk(is_local%wrap%FBExp(compocn)         , 'Faxa_hmat', rc=rc)) then
-          call addmap_from(compatm, 'Faxa_hmat', compocn, mapconsf, 'one', atm2ocn_map)
-          call addmrg_to  (compocn, 'Faxa_hmat', mrg_from=compatm ,mrg_fld='Faxa_hmat' &
-                                  , mrg_type='copy_with_weights', mrg_fracname='ofrac')
+    if (trim(coupling_mode) == 'noresm') then
+       if (phase == 'advertise') then
+          call addfld_from(compatm, 'Faxa_hmat')
+          call addfld_to  (compocn, 'Faxa_hmat')
+          call addfld_to  (compocn, 'Faxa_hmat_oa') ! handled in prep_ocn
+          call addfld_from(compatm, 'Faxa_hlat')
+          call addfld_to  (compocn, 'Faxa_hlat')
+          call addfld_to  (compatm, 'Faxx_hrof')   ! enthalpy of runoff, computed in med_phases_prep_ocn
+       else
+          if (fldchk(is_local%wrap%FBImp(compatm, compatm), 'Faxa_hmat', rc=rc) .and. &
+               fldchk(is_local%wrap%FBExp(compocn)         , 'Faxa_hmat', rc=rc)) then
+             call addmap_from(compatm, 'Faxa_hmat', compocn, mapconsf, 'one', atm2ocn_map)
+             call addmrg_to  (compocn, 'Faxa_hmat', mrg_from=compatm ,mrg_fld='Faxa_hmat' &
+                  , mrg_type='copy_with_weights', mrg_fracname='ofrac')
+          end if
+          if (fldchk(is_local%wrap%FBImp(compatm, compatm), 'Faxa_hlat', rc=rc) .and. &
+               fldchk(is_local%wrap%FBExp(compocn)         , 'Faxa_hlat', rc=rc)) then
+             call addmap_from(compatm, 'Faxa_hlat', compocn, mapconsf, 'one', atm2ocn_map)
+             call addmrg_to  (compocn, 'Faxa_hlat', mrg_from=compatm ,mrg_fld='Faxa_hlat' &
+                  , mrg_type='copy_with_weights', mrg_fracname='ofrac')
+          end if
+          !if (fldchk(is_local%wrap%FBExp(compatm),'Faxx_hrof', rc=rc)) &
+          !   call addmap_from(compocn, 'Faxx_hrof', compatm, mapconsf, 'one', atm2ocn_map)
        end if
-       if (fldchk(is_local%wrap%FBImp(compatm, compatm), 'Faxa_hlat', rc=rc) .and. &
-           fldchk(is_local%wrap%FBExp(compocn)         , 'Faxa_hlat', rc=rc)) then
-          call addmap_from(compatm, 'Faxa_hlat', compocn, mapconsf, 'one', atm2ocn_map)
-          call addmrg_to  (compocn, 'Faxa_hlat', mrg_from=compatm ,mrg_fld='Faxa_hlat' &
-                                  , mrg_type='copy_with_weights', mrg_fracname='ofrac')
-       end if
-      !if (fldchk(is_local%wrap%FBExp(compatm),'Faxx_hrof', rc=rc)) &
-      !   call addmap_from(compocn, 'Faxx_hrof', compatm, mapconsf, 'one', atm2ocn_map)
     end if
 
     ! ---------------------------------------------------------------------
@@ -2242,16 +2268,18 @@ contains
     ! to ocn: waterflux back to ocn due to flooding from rof
     !-----------------------------
 
-    if (phase == 'advertise') then
-       call addfld_from(comprof, 'Forr_rofl_nonh2o')
-       call addfld_to(compocn, 'Forr_rofl_nonh2o')
-    else
-       if (fldchk(is_local%wrap%FBImp(comprof, comprof), 'Forr_rofl_nonh2o' , rc=rc)) then
-          if ( fldchk(is_local%wrap%FBExp(compocn), 'Forr_rofl_nonh2o' , rc=rc)) then
-             if (trim(rof2ocn_liq_rmap) == 'unset') then
-                call addmap_from(comprof, 'Forr_rofl_nonh2o', compocn, mapconsd, 'one', 'unset')
-             else
-                call addmap_from(comprof, 'Forr_rofl_nonh2o', compocn, map_rof2ocn_liq, 'none', rof2ocn_liq_rmap)
+    if (trim(coupling_mode) == 'noresm') then
+       if (phase == 'advertise') then
+          call addfld_from(comprof, 'Forr_rofl_nonh2o')
+          call addfld_to(compocn, 'Forr_rofl_nonh2o')
+       else
+          if (fldchk(is_local%wrap%FBImp(comprof, comprof), 'Forr_rofl_nonh2o' , rc=rc)) then
+             if ( fldchk(is_local%wrap%FBExp(compocn), 'Forr_rofl_nonh2o' , rc=rc)) then
+                if (trim(rof2ocn_liq_rmap) == 'unset') then
+                   call addmap_from(comprof, 'Forr_rofl_nonh2o', compocn, mapconsd, 'one', 'unset')
+                else
+                   call addmap_from(comprof, 'Forr_rofl_nonh2o', compocn, map_rof2ocn_liq, 'none', rof2ocn_liq_rmap)
+                end if
              end if
           end if
        end if
@@ -3378,7 +3406,7 @@ contains
        else
           if ( fldchk(is_local%wrap%FBImp(complnd, complnd), 'Flrl_rofsur'//trim(suffix), rc=rc) .and. &
                fldchk(is_local%wrap%FBExp(comprof)         , 'Flrl_rofsur'//trim(suffix), rc=rc)) then
-             call addmap_from(complnd, 'Flrl_rofsur'//trim(suffix), comprof, mapconsf, map_fracname_lnd2rof, 'unset')
+             call addmap_from(complnd, 'Flrl_rofsur'//trim(suffix), comprof, mapconsf, map_fracname_lnd2rof, lnd2rof_map)
              call addmrg_to(comprof, 'Flrl_rofsur'//trim(suffix), &
                   mrg_from=complnd, mrg_fld='Flrl_rofsur'//trim(suffix), &
                   mrg_type='copy_with_weights', mrg_fracname=mrg_fracname_lnd2rof)
@@ -3389,15 +3417,17 @@ contains
     ! ---------------------------------------------------------------------
     ! to rof: non-water flux(es) from land (liquid surface)
     ! ---------------------------------------------------------------------
-    if (phase == 'advertise') then
-       call addfld_from(complnd, 'Flrl_rofsur_nonh2o')
-       call addfld_to(comprof, 'Flrl_rofsur_nonh2o')
-    else
-       if ( fldchk(is_local%wrap%FBImp(complnd, complnd), 'Flrl_rofsur_nonh2o', rc=rc) .and. &
-            fldchk(is_local%wrap%FBExp(comprof)         , 'Flrl_rofsur_nonh2o', rc=rc)) then
-          call addmap_from(complnd, 'Flrl_rofsur_nonh2o', comprof, mapconsf, map_fracname_lnd2rof, 'unset')
-          call addmrg_to(comprof, 'Flrl_rofsur_nonh2o', &
-               mrg_from=complnd, mrg_fld='Flrl_rofsur_nonh2o', mrg_type='copy_with_weights', mrg_fracname=mrg_fracname_lnd2rof)
+    if (trim(coupling_mode) == 'noresm') then
+       if (phase == 'advertise') then
+          call addfld_from(complnd, 'Flrl_rofsur_nonh2o')
+          call addfld_to(comprof, 'Flrl_rofsur_nonh2o')
+       else
+          if ( fldchk(is_local%wrap%FBImp(complnd, complnd), 'Flrl_rofsur_nonh2o', rc=rc) .and. &
+               fldchk(is_local%wrap%FBExp(comprof)         , 'Flrl_rofsur_nonh2o', rc=rc)) then
+             call addmap_from(complnd, 'Flrl_rofsur_nonh2o', comprof, mapconsf, map_fracname_lnd2rof, lnd2rof_map)
+             call addmrg_to(comprof, 'Flrl_rofsur_nonh2o', &
+                  mrg_from=complnd, mrg_fld='Flrl_rofsur_nonh2o', mrg_type='copy_with_weights', mrg_fracname=mrg_fracname_lnd2rof)
+          end if
        end if
     end if
 
@@ -3414,7 +3444,7 @@ contains
        else
           if ( fldchk(is_local%wrap%FBImp(complnd, complnd), 'Flrl_rofi'//trim(suffix), rc=rc) .and. &
                fldchk(is_local%wrap%FBExp(comprof)         , 'Flrl_rofi'//trim(suffix), rc=rc)) then
-             call addmap_from(complnd, 'Flrl_rofi'//trim(suffix), comprof, mapconsf, map_fracname_lnd2rof, 'unset')
+             call addmap_from(complnd, 'Flrl_rofi'//trim(suffix), comprof, mapconsf, map_fracname_lnd2rof, lnd2rof_map)
              call addmrg_to(comprof, 'Flrl_rofi'//trim(suffix), &
                   mrg_from=complnd, mrg_fld='Flrl_rofi'//trim(suffix), &
                   mrg_type='copy_with_weights', mrg_fracname=mrg_fracname_lnd2rof)
@@ -3435,7 +3465,7 @@ contains
        else
           if ( fldchk(is_local%wrap%FBImp(complnd, complnd), 'Flrl_rofgwl'//trim(suffix), rc=rc) .and. &
                fldchk(is_local%wrap%FBExp(comprof)         , 'Flrl_rofgwl'//trim(suffix), rc=rc)) then
-             call addmap_from(complnd, 'Flrl_rofgwl'//trim(suffix), comprof, mapconsf, map_fracname_lnd2rof, 'unset')
+             call addmap_from(complnd, 'Flrl_rofgwl'//trim(suffix), comprof, mapconsf, map_fracname_lnd2rof, lnd2rof_map)
              call addmrg_to(comprof, 'Flrl_rofgwl'//trim(suffix), &
                   mrg_from=complnd, mrg_fld='Flrl_rofgwl'//trim(suffix), &
                   mrg_type='copy_with_weights', mrg_fracname=mrg_fracname_lnd2rof)
@@ -3456,7 +3486,7 @@ contains
        else
           if ( fldchk(is_local%wrap%FBImp(complnd, complnd), 'Flrl_rofsub'//trim(suffix), rc=rc) .and. &
                fldchk(is_local%wrap%FBExp(comprof)         , 'Flrl_rofsub'//trim(suffix), rc=rc)) then
-             call addmap_from(complnd, 'Flrl_rofsub'//trim(suffix), comprof, mapconsf, map_fracname_lnd2rof, 'unset')
+             call addmap_from(complnd, 'Flrl_rofsub'//trim(suffix), comprof, mapconsf, map_fracname_lnd2rof, lnd2rof_map)
              call addmrg_to(comprof, 'Flrl_rofsub'//trim(suffix), &
                   mrg_from=complnd, mrg_fld='Flrl_rofsub'//trim(suffix), &
                   mrg_type='copy_with_weights', mrg_fracname=mrg_fracname_lnd2rof)
@@ -3477,7 +3507,7 @@ contains
        else
           if ( fldchk(is_local%wrap%FBImp(complnd, complnd), 'Flrl_irrig'//trim(suffix), rc=rc) .and. &
                fldchk(is_local%wrap%FBExp(comprof)         , 'Flrl_irrig'//trim(suffix), rc=rc)) then
-             call addmap_from(complnd, 'Flrl_irrig'//trim(suffix), comprof, mapconsf, map_fracname_lnd2rof, 'unset')
+             call addmap_from(complnd, 'Flrl_irrig'//trim(suffix), comprof, mapconsf, map_fracname_lnd2rof, lnd2rof_map)
              call addmrg_to(comprof, 'Flrl_irrig'//trim(suffix), &
                   mrg_from=complnd, mrg_fld='Flrl_irrig'//trim(suffix), &
                   mrg_type='copy_with_weights', mrg_fracname=mrg_fracname_lnd2rof)
